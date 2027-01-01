@@ -1,17 +1,27 @@
-cmake_minimum_required(VERSION 3.22)
-project(hcvoice LANGUAGES C CXX)
-add_compile_options(-O3)
-include(FetchContent)
-set(TRANSCRIBE_BUILD_TESTS OFF CACHE BOOL "")
-set(TRANSCRIBE_BUILD_EXAMPLES OFF CACHE BOOL "")
-set(GGML_NATIVE OFF CACHE BOOL "")
-set(GGML_CPU_KLEIDIAI OFF CACHE BOOL "")
-set(CMAKE_POSITION_INDEPENDENT_CODE ON)
-FetchContent_Declare(engine
-    URL https://codeload.github.com/handy-computer/transcribe.cpp/tar.gz/fcdf11ce393741db1bf7a84c9d3b6d74c6684866
-    URL_HASH SHA256=2549f11a50447b95db742844b0c1f7c9eb4a9fa9408aa23ff800e34aa7a1a8a2
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE TLS_VERIFY ON)
-FetchContent_MakeAvailable(engine)
-target_include_directories(transcribe PUBLIC $<BUILD_INTERFACE:${engine_SOURCE_DIR}/include>)
+cmake_minimum_required(VERSION 3.24)
+project(hcvoice LANGUAGES CXX)
+
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    set(triple aarch64-linux-android)
+elseif(ANDROID_ABI STREQUAL "x86_64")
+    set(triple x86_64-linux-android)
+else()
+    message(FATAL_ERROR "Unsupported TinyASR ABI: ${ANDROID_ABI}")
+endif()
+
+find_program(CARGO cargo HINTS "$ENV{HOME}/.cargo/bin" REQUIRED)
+set(crate "${CMAKE_CURRENT_SOURCE_DIR}/tinyasr")
+set(target_dir "${CMAKE_CURRENT_BINARY_DIR}/cargo")
+set(runtime "${target_dir}/${triple}/release/libtinyasr.a")
+file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${crate}/src/*.rs")
+add_custom_command(OUTPUT "${runtime}"
+    COMMAND "${CARGO}" build --manifest-path "${crate}/Cargo.toml"
+            --frozen --release --features c-api --target "${triple}" --target-dir "${target_dir}"
+    DEPENDS ${sources} "${crate}/Cargo.toml" "${crate}/Cargo.lock"
+    VERBATIM)
+add_custom_target(tinyasr_runtime DEPENDS "${runtime}")
 add_library(hcvoice SHARED voice.cpp)
-target_link_libraries(hcvoice PRIVATE transcribe)
+add_dependencies(hcvoice tinyasr_runtime)
+target_include_directories(hcvoice PRIVATE "${crate}/include")
+target_compile_features(hcvoice PRIVATE cxx_std_17)
+target_link_libraries(hcvoice PRIVATE "${runtime}" android dl log m)

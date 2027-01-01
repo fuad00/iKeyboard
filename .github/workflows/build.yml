@@ -37,6 +37,9 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Set up TinyASR build targets
+        run: rustup target add aarch64-linux-android x86_64-linux-android
+
       # A stable signing key lets a new dev build install over the previous one. Without the
       # secrets the runner's throwaway debug key is used and each new build needs an uninstall.
       - name: Prepare the dev signing key
@@ -51,6 +54,9 @@ jobs:
           HCBOARD_KEY_ALIAS: ${{ secrets.DEV_KEY_ALIAS }}
           HCBOARD_KEY_PASSWORD: ${{ secrets.DEV_KEY_PASSWORD }}
         run: ./gradlew :app:checkDependencyLicences :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --no-daemon
+
+      - name: Verify bundled TinyASR-RU-IT model and native ABIs
+        run: python3 scripts/tinyasr.py --check-apk app/build/outputs/apk/debug/app-debug.apk
 
       - name: Name the APK
         run: cp app/build/outputs/apk/debug/app-debug.apk hcboard-dev.apk

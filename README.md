@@ -1,21 +1,58 @@
-# HCBoard Fold
+# iKeyboard
 
-This fork installs alongside hcboard as `net.matasar.keyboard.fold`. Build with
-`./gradlew :app:assembleDebug` and enable **HCBoard Fold** in Android keyboard settings.
-The badges, downloads and screenshots in the original guide below refer to upstream hcboard.
+[Download iKeyboard](https://github.com/fuad00/iKeyboard/releases/latest) · [Original project](https://github.com/matasarei/hcboard)
 
-## Offline Russian dictation
+iKeyboard runs on Android 8.0 or later (ARM64 and x86-64). It installs alongside hcboard as `net.matasar.keyboard.fold`. Download the **iKeyboard APK** from the [latest release](https://github.com/fuad00/iKeyboard/releases/latest), enable it in Android keyboard settings and select it as your input method. The badges, downloads and screenshots in the original guide below refer to upstream hcboard.
 
-1. Download [GigaAM-Dev-Q8_0.gguf](https://huggingface.co/alesha-pro/GigaAM-Dev-GGUF/resolve/102584fc3d286fb9bbfdffdec223141fe8000a2f/GigaAM-Dev-Q8_0.gguf) on the phone. Only this 255 MB version passes the SHA-256 check.
-2. Choose **GigaAM-Dev · Russian offline** in keyboard settings if you previously selected an external voice keyboard. Tap the microphone, pick the file and allow microphone access. You can delete the downloaded file after import.
-3. Tap the mic again to speak. Tap the check mark to insert the transcript, or the cross to discard it. Recording ends automatically at 30 seconds. Leaving the field cancels the request.
+**Select all** is next to Paste in the toolbar. It stays available beside word suggestions and uses the current editor’s selection command without reading the clipboard. It is hidden in terminals and during dictation.
 
-The model handles Russian speech with English technical terms. Spoken commands such as “запятая” and “точка” become punctuation, even when meant literally. Recognition runs after recording stops. The keyboard stays visible. External voice keyboards remain selectable and have their own privacy policies.
+**Paste images** from the current Android clipboard by tapping the thumbnail in the toolbar or the highlighted Paste button. The receiving app must support images. The keyboard keeps no clipboard history and hides previews in private fields.
 
-Builds target ARM64 and x86-64 with NDK 28.2.13676358 and CMake 3.31.6. CMake fetches a pinned, checksum-verified [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) archive at build time. The APK contains no model weights.
+## Offline dictation with TinyASR-RU-IT
+
+**Starting with 5.7.0, the APK includes [alesha-pro/TinyASR-RU-IT v2](https://huggingface.co/alesha-pro/TinyASR-RU-IT).** Voice input works offline from the first launch. There is no separate model download or import, and the keyboard has no Internet permission.
+
+1. In a text field, tap the microphone and grant microphone access when Android asks. If the prompt closes the keyboard, open it and tap the microphone again.
+2. Speak when the listening indicator appears. Tap the check mark to insert the final text.
+3. **Automatic** follows the layout at the start of each recording. English and Ukrainian select their own modes. All other layouts select Russian. For Russian sentences with English technical terms, choose **Russian** under **Settings → Voice input → Dictation language**.
+
+**Updating from 5.6.x** keeps your preferences and personal vocabulary. Select **On-device speech recognition** if you previously chose an external keyboard. Old model files are ignored. Reclaim their storage with **Settings → Voice input → Remove previously imported models**. This only removes old private copies. The built-in model stays available.
+
+### Dictate
+
+The bar shows the active language and model. The text changes as the recognizer hears more of the sentence. The toolbar’s Hide keyboard button also finishes transcription before closing. If the editor loses focus, text already shown in the field stays there. Pending audio is never sent to another field. Long stretches without pauses may produce errors near a split.
+
+**Typing during dictation.** In an ordinary empty or unselected text field, type punctuation or words while the red Listening indicator is visible. Continue speaking without restarting the microphone. The spinner shows setup or final transcription. The check mark keeps both speech and manual edits.
+
+**Live dictation** shows drafts in the active app, which may read them before confirmation. Turn it off to send only the confirmed text. Terminals and selected text use a keyboard preview. Password fields and editors opting out of voice input hide the mic. Russian dictation skips steady background noise and omits an automatic final period. It filters standalone Latin “Okay” and “Mm-hmm” from the Russian recognizer, including intentional uses. Cyrillic “окей” and English dictation are unaffected. Say “точка” to request one. The keyboard rechecks ambiguous endings, but a spoken command can still be missed. Internal punctuation, questions and exclamations are preserved. External voice keyboards remain an explicit choice and have their own privacy policies.
+
+### Vocabulary
+
+- **My vocabulary** stores preferred spellings. Add one variant per line. Tap a saved entry to edit or delete it. A distinctive variant like “acme database” is safer than a common word like “base”.
+- **Developer vocabulary** enables built-in names including GitHub Actions, Kotlin, Claude Code and PostgreSQL. Personal entries take precedence.
+- **Vocabulary help** sends preferred terms to the local TinyASR decoder for its full-context passes. Exact spelling and alias corrections still work in all three languages when this is off.
+- **Export** writes personal terms to JSON. **Import** validates the file and asks before replacing the personal list. Use up to 200 entries, 8 aliases per entry, 2–80 characters per spelling and a maximum file size of 512 KiB. Names and aliases must be unique ignoring case.
+
+```json
+[
+  { "term": "AcmeDB", "aliases": ["acme database", "акми база"] },
+  { "term": "Project Atlas" }
+]
+```
+
+### Credits and licences
+
+Thanks to [Yevhen Matasar](https://github.com/matasarei/hcboard) for hcboard, [Hex](https://github.com/anomalyco/hex) for the vocabulary and streaming reference, [TinyASR](https://github.com/dkaraush/tinyasr) and [alesha-pro](https://huggingface.co/alesha-pro/TinyASR-RU-IT) for the recognizer and Russian IT fine-tune. iKeyboard and TinyASR use Apache-2.0. Silero VAD uses MIT. See [NOTICE](NOTICE).
+
+### Build from source
+
+Run `./gradlew :app:assembleDebug`. Gradle uses Python 3 and curl to fetch the pinned model and checks both SHA-256 digests before packaging it. To reuse the official archive offline, set `TINYASR_RU_IT_ARCHIVE` to its absolute path. GitHub Actions also checks the model inside the finished APK.
+
+Builds use Rust with the `aarch64-linux-android` and `x86_64-linux-android` targets, NDK 28.2.13676358 and CMake 3.31.6. See [speech implementation and testing](docs/voice-input.md).
 
 ## Fold layout
 
+- New installations use 90% keyboard height. Adjust it in settings to suit your hands.
 - Both displays start with the phone layout. Turn on Developer mode from the gear on a wide display to use the 60% board.
 - Tap the globe below the space bar to change languages, or hold it to choose one. Russian and English are enabled on a fresh install. The microphone on the opposite side starts dictation.
 - Tap the smiley next to 123 to insert emoji. ABC closes the picker. The Android navigation bar remains separate.
@@ -90,6 +127,9 @@ from the password manager you already use, and the keyboard never shows or keeps
   long press on г), the bottom row is ?123, the globe, comma, space, period and return, and
   the symbol pages are the iPhone's 123 and #+=. Two quick spaces after a word type a full stop
   and a space; e-mail and web address fields have `@` or `/` where the comma is.
+- **Return to letters on space** in Settings → Feel is on by default. After typing or deleting on
+  a symbol page, Space inserts a space and returns to the current alphabet. Space alone leaves
+  a fresh page open. Terminals, numbers, phone numbers and date/time fields keep the page open.
 - **Glide typing** across the letters of every language, each with its own bundled word list.
 - **Word suggestions** while you type: the word as typed, its correction and completions, in the
   toolbar behind a chevron. Space applies the highlighted correction and one backspace takes it
@@ -135,20 +175,17 @@ from the password manager you already use, and the keyboard never shows or keeps
   The highlight (Enter, a locked Shift or Ctrl, the chips) follows your phone's colours, or pick
   red, orange, yellow, green, teal, blue, indigo, purple, pink or a neutral grey from the swatches
   under the theme.
-- **A toolbar that stays out of the way:** the gear (Developer mode, the number row and Settings,
-  the same sheet on every board, with the phone-only switches dimmed on a wide one), your password
-  manager and your macros on the left; the microphone (when a voice keyboard such as Google voice
-  typing is enabled; Settings picks which one when you have several, or turns the button off),
-  paste and hide on the right. On a phone the left buttons fold behind a › until you tap it, and
-  fold again when the keyboard hides (turn on Always show toolbar buttons, in Settings or the
-  gear's sheet, to keep them); wide screens always show them. While you type a word, its
-  suggestions take the whole strip; the chevron closes them.
+- **Configure toolbar** in Settings → Feel lets you reorder buttons, move them between sides,
+  or add a floating emoji or text smile panel. Each side holds up to four buttons. On phones,
+  the larger visible group folds behind a chevron unless Always show toolbar buttons is on.
+  The microphone in this menu applies to the wide layout. The phone microphone stays below
+  the keys and has its own switch in Voice input.
 - **Your password manager, one tap away.** Logins it offers appear above the keys. The key button
   can also fill a login into the field in front of you, open the manager, or change which one
   Android uses.
 - **Fits your hands:** set the keyboard's height and width, a narrowed phone keyboard against
-  the left or right edge for one thumb, a width of its own for the wide keyboard, the globe beside
-  123 or beside return, the space under the keys (or let it follow the system bar), the haptic
+  the left or right edge for one thumb, a width of its own for the wide keyboard, the globe on the left or right
+  below the keys, the space under the keys (or let it follow the system bar), the haptic
   tick and the key preview in Settings, and try each change in
   the field at the bottom of the screen, or in its password field.
 
