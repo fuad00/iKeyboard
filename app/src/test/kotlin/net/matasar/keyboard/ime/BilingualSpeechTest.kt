@@ -1,7 +1,5 @@
 package net.matasar.keyboard.ime
 
-import java.io.File
-import java.io.RandomAccessFile
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -15,39 +13,31 @@ class BilingualSpeechTest {
         assertTrue(old.developerTerms && old.vocabularyHelp)
         assertEquals(VoiceLanguage.AUTOMATIC, old.voiceLanguage)
         val recording = VoiceRequest(old.voiceLanguage.resolve("ru"), false, true, true)
-        assertEquals(VoiceModel.EN, old.voiceLanguage.resolve("en_US"))
-        assertEquals(VoiceModel.EN, old.voiceLanguage.resolve("en-GB"))
-        assertEquals(VoiceModel.RU, recording.model)
-        assertEquals(VoiceModel.EN, VoiceLanguage.ENGLISH.resolve("ru"))
-        assertEquals(VoiceModel.RU, VoiceLanguage.RUSSIAN.resolve("en_US"))
+        assertEquals(VoiceLocale.EN, old.voiceLanguage.resolve("en_US"))
+        assertEquals(VoiceLocale.EN, old.voiceLanguage.resolve("en-GB"))
+        assertEquals(VoiceLocale.RU, recording.locale)
+        assertEquals(VoiceLocale.EN, VoiceLanguage.ENGLISH.resolve("ru"))
+        assertEquals(VoiceLocale.RU, VoiceLanguage.RUSSIAN.resolve("en_US"))
     }
 
-    @Test fun modelsHaveSeparateFilesAndPinnedAssets() {
-        assertEquals("GigaAM-Dev-Q8_0.gguf", VoiceModel.RU.filename)
-        assertNotEquals(VoiceModel.RU.filename, VoiceModel.EN.filename)
-        assertEquals(2, VoiceModel.EN.variants.size)
-        for (asset in VoiceAsset.entries) {
-            assertTrue(asset.sha.matches(Regex("[0-9a-f]{64}")))
-            assertTrue(asset.url.endsWith(asset.filename))
-            assertFalse(asset.url.contains("/main/"))
-        }
+    @Test fun automaticLayoutAndManualModesForTheSharedModel() {
+        assertEquals("uk", VoiceLanguage.AUTOMATIC.resolve("uk-UA").code)
+        assertEquals("ru", VoiceLanguage.AUTOMATIC.resolve("fr").code)
+        assertEquals("uk", VoiceLanguage.UKRAINIAN.resolve("ru").code)
+        assertEquals("en", VoiceLanguage.ENGLISH.resolve("uk").code)
+        assertTrue(Settings().voiceInput)
+        assertNull(Settings().voiceKeyboard)
     }
 
-    @Test fun invalidModelDoesNotReplaceExistingFile() = runBlocking {
-        val root = Files.createTempDirectory("models").toFile()
+    @Test fun cleanupOnlyOffersKnownLegacyWeights() {
+        val root = Files.createTempDirectory("upgrade").toFile()
         try {
-            val models = ModelFiles(root)
-            VoiceModel.entries.forEach { assertNull(models.verify(it)) }
-            val file = VoiceModel.RU.file(root)
-            file.writeText("old")
-            assertFalse(models.install(VoiceModel.RU, "bad".byteInputStream()))
-            assertEquals("old", file.readText())
-            assertNull(models.verify(VoiceModel.EN))
-            assertNull(models.verify(VoiceModel.RU))
-            assertEquals(1, root.listFiles()!!.size)
-            // Correct length alone is insufficient. Use a sparse file.
-            RandomAccessFile(file, "rw").use { it.setLength(VoiceAsset.RUSSIAN.bytes) }
-            assertNull(models.verify(VoiceModel.RU))
+            val old = root.resolve("GigaAM-Dev-Q8_0.gguf")
+            old.createNewFile()
+            root.resolve("personal-vocabulary.json").createNewFile()
+            root.resolve("other.gguf").createNewFile()
+            assertEquals(listOf(old), legacyVoiceFiles(root))
+            assertTrue(old.exists())
         } finally { root.deleteRecursively() }
     }
 

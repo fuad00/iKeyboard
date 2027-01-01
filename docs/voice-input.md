@@ -1,52 +1,41 @@
-# Speech recognition in iKeyboard 5.6.0
+# On-device speech recognition
 
-## Engine selection
+## Runtime and files
 
-The previous [handy-computer revision](https://github.com/handy-computer/transcribe.cpp/blob/fcdf11ce393741db1bf7a84c9d3b6d74c6684866/src/arch/parakeet/model.cpp#L3716) supports Parakeet Unified buffered streaming. Its streaming path ignores vocabulary. [Hex at f47283d](https://github.com/anomalyco/hex/tree/f47283dcc869b3728979908fc72fcc7e31383cf7) pins a patched engine in Cargo.toml. This build pins [the same source at e5570b1](https://github.com/anomalyco/transcribe.cpp/tree/e5570b1e4584eacfb075d245366dc22a940e0f6e). The CMake archive SHA-256 is bf3057dfcc8f30fb6a65037429923876ac93822a171c4ad92f56b2a7b1fd0b96. The MIT texts for transcribe.cpp, ggml, miniz and Silero VAD match the existing notices.
+The only local ASR model is [alesha-pro/TinyASR-RU-IT v2](https://huggingface.co/alesha-pro/TinyASR-RU-IT/tree/f485418f3326d2b9c07fa233f4f529b9678b3b40). The APK contains the complete model. The app has no Internet permission. An external voice keyboard remains an explicit user choice.
 
-| Area | Hex reference | iKeyboard |
-| --- | --- | --- |
-| Streaming | [Capture](https://github.com/anomalyco/hex/blob/f47283dcc869b3728979908fc72fcc7e31383cf7/src/dictation.rs) resamples to 16 kHz and feeds fresh samples in blocks of at least 2,560. Stream tuning selects model-specific context sizes. | Android records mono 16 kHz PCM. English sends 160 ms blocks through the native stream API with 1,600 ms left context, 800 ms chunks and 320 ms lookahead. First display requires context plus processing time. |
-| Terms | [Vocabulary](https://github.com/anomalyco/hex/blob/f47283dcc869b3728979908fc72fcc7e31383cf7/src/dictation/vocabulary.rs) combines preferred spellings and sounds-like variants. Labs controls the bias strength. Some modes can use screen terms. | Only explicit personal and built-in terms are used. No screen sampling, external rewrite or cloud service. |
-| Recognition | [GGUF session](https://github.com/anomalyco/hex/blob/f47283dcc869b3728979908fc72fcc7e31383cf7/src/transcription/gguf_session.rs) selects prompt, terms or native bias by capability. [Parakeet extension](https://github.com/anomalyco/transcribe.cpp/blob/e5570b1e4584eacfb075d245366dc22a940e0f6e/include/transcribe/parakeet.h) supports RNN-T tree scoring offline and acoustic rescoring for streams. | Vocabulary help supplies 1.5 nats per piece and indexed aliases at stream start. Finalization can correct provisional words. GigaAM uses overlapping previews within each offline window. Both models apply bounded, exact spelling corrections. |
-| Files and memory | [Catalog](https://github.com/anomalyco/hex/blob/f47283dcc869b3728979908fc72fcc7e31383cf7/src/transcription/artifacts.rs) pins filenames, bytes and checksums. The engine can keep a warm model or release it on idle. | External browser and Android document picker. Verified private copy, single-model mutex, one native session per dictation. Close the decoder before freeing weights even after cancellation. A running native call may take time to return. |
-
-The immutable request captures the layout, manual override, preview and vocabulary switches. No language detection runs on the audio. The active editor owns the composing span. Terminal fields and selections use a separate preview. Password and no-microphone checks are shared with the original IME.
-
-English finalizes on a pause after 12 seconds or at 60 seconds to bound native history. The same model immediately serves the next block. Russian uses the original 4–10 second windows and 750 ms preview cadence. Neither boundary ends the recording. The text draft grows with the transcript. Speech near a hard boundary can be split, and a very slow device can fall behind capture.
-
-## File verification
-
-The importer enforces the size limit and hashes a temporary file before replacing the private copy. A cached verification is invalidated by a change of size or modification time. The model management screen verifies again on entry. [SpeechModels.kt](../app/src/main/kotlin/net/matasar/keyboard/ime/SpeechModels.kt) contains pinned download URLs.
-
-| File | Bytes | SHA-256 |
+| Artifact | Bytes | SHA-256 |
 | --- | ---: | --- |
-| GigaAM-Dev-Q8_0.gguf | 255076352 | 058bf20a7e3ad2184b25178aa4ec00fcaf6f7622d4563641521d0e98f6b7448b |
-| parakeet-unified-en-0.6b-Q8_0.gguf | 731357568 | 4b50b6dd862bf6e346929aaf4f5eaacec003bfa3f56462d6c874b41ef2f38795 |
-| parakeet-unified-en-0.6b-Q5_K_M.gguf | 540795264 | f9def6f9b4e83ab7d006df3e1b676dfa1f973a3b6da232a9c99fcaa66bcd2836 |
+| en-ru-uk.tzf.gz | 33390946 | 958637b6342deec87e18c991a19368440772367447c94f438f2d05c27f0515cf |
+| assets/speech/tinyasr-ru-it.tzf | 38257705 | 4edfacbfdcdc84450510b517172ef2244b6e1562eb85afbcb9e7c2ba3f05c8a8 |
 
-## Test notes
+The Gradle task `prepareSpeechAssets` runs [scripts/tinyasr.py](../scripts/tinyasr.py) on the build machine. It checks the downloaded archive before decompression, verifies the unpacked weights and places them in the generated assets directory. Both .tzf and .onnx are stored uncompressed. The JNI loader uses Android AssetManager and the TinyASR memory API directly. No model is downloaded, extracted or imported on the phone. Removing obsolete private files from earlier versions requires confirmation.
 
-Single-run smoke measurements on an ARM64 Android emulator using the debug JNI library in an isolated test process. Times include model opening and processing pre-recorded synthetic audio as fast as possible. Peak memory is process VmHWM, including mapped weights and runtime overhead. These are not physical phone latency or accuracy estimates.
+The APK contains the [TinyASR runtime](https://github.com/dkaraush/tinyasr/tree/82df8aaa266baacd80f54f80459028dd24e55b31) and its Silero voice activity detector. The vendored Cargo manifest, LICENSE, src/ and include/tinyasr.h are unchanged. Cargo.lock was generated offline. The VAD asset is the decompressed models/silero_vad.onnx.gz from that same revision. No additional recognition or language detection model is loaded.
 
-| Model | Audio duration | Processing time | Peak RSS | RSS after close |
-| --- | ---: | ---: | ---: | ---: |
-| Parakeet Q8_0 | 8.58 s | 3.19 s | 1,173 MiB | 123 MiB |
-| Parakeet Q5_K_M | 8.58 s | 4.70 s | 990 MiB | 74 MiB |
-| GigaAM-Dev Q8_0 | 3.35 s | 0.49 s | 388 MiB | 128 MiB |
+## Streaming
 
-Both English quantizations returned FastAPI, Kubernetes, GitHub Actions, PostgreSQL, Redis, Docker, PyTorch, NVIDIA and CUDA on the same sample with vocabulary enabled. The mixed Russian sample retained Claude Code and GitHub Actions. One clip cannot determine comparative word error rate. Q8_0 matches the SHA-256 in the Hex catalog and was faster here. Q5_K_M saved about 184 MiB of peak RSS.
+The keyboard snapshots the language and vocabulary settings at the start. Russian with English terms uses the ru code. The Kotlin engine mutex protects the native model for the recording. Each native session receives fresh 16 kHz mono float PCM in blocks of up to 160 ms. VAD and end-of-turn decisions run inside TinyASR. Its full-context passes use beam width 4. With vocabulary help enabled, preferred terms are passed as local context. Exact spelling and alias corrections run separately.
 
-The emulator also ran a separate test build with synthetic PCM substituted for the microphone. Checks covered an upgrade from 5.5.0, missing models, importing both languages via the file picker, live English across multiple windows, switching to Russian, manual English on a Russian layout, confirmation-only input, and personal JSON import and export. The normal APK uses AudioRecord and includes no fixtures.
+[TinyEvents.kt](../app/src/main/kotlin/net/matasar/keyboard/ime/TinyEvents.kt) treats open and tail as a single replaceable preview. Committed words accumulate. A forced stop discards provisional words and removes a trailing ellipsis for an unfinished turn. Finish runs even on an exact block boundary. Native session history is bounded at 60 seconds, with earlier cuts on quiet gaps after 12 seconds or on a manual edit. Recording continues after a cut. The Russian ending check keeps about three seconds of audio to distinguish a spoken period from automatic punctuation.
 
-JVM tests cover settings defaults, model routing, invalid files including matching length with bad SHA-256, exact matching, dictionary edits, JSON limits and 124 seconds of sequential English samples. Run the following from the project root.
+The IME retains editor identity checks, password and no-microphone restrictions, and the live draft preference. Pending audio is discarded on cancellation. Active native calls can take time to return.
+
+## Reproduction
+
+Use Python 3.9 or newer, curl and a recent stable Rust toolchain with Cargo on PATH and both Android standard library targets. Tested with Rust 1.95.0, NDK 28.2.13676358 and CMake 3.31.6. The build compiles the vendored Rust code as a static library with the c-api feature and links it into libhcvoice.so for each ABI.
 
 ```sh
+rustup target add aarch64-linux-android x86_64-linux-android
 ./gradlew :app:testDebugUnitTest :app:checkDependencyLicences :app:lintDebug :app:assembleDebug
 ```
 
-### Physical ARM64 Fold smoke test
+To build without downloading the model, set `TINYASR_RU_IT_ARCHIVE` to the absolute path of the pinned .tzf.gz. Both CI workflows check the actual model and VAD hashes inside the APK, their storage method and both native ABIs. You can run the same verification locally.
 
-Installed the debug APK over 5.5.0 and verified both private model checksums. A separate Android test process loaded the ARM64 library extracted from the APK and processed the same synthetic samples. English Q8_0 took 3.07 seconds for 8.58 seconds of audio and peaked at 1,179 MiB RSS. Russian Q8_0 took 0.24 seconds for 3.35 seconds of audio and peaked at 393 MiB RSS. RSS after close was about 131 and 130 MiB respectively. Both outputs preserved the technical names listed above. These measurements include model opening and exclude microphone capture, editor rendering and typing latency.
+```sh
+python3 scripts/tinyasr.py --check-apk app/build/outputs/apk/debug/app-debug.apk
+```
 
-Remaining checks include physical microphone performance, x86-64 runtime, background thermal pressure, third-party editors with unusual composition handling and accuracy on a varied human speech corpus.
+The release workflow builds an unsigned APK on pushes to `ikeyboard`. Sign the verified artifact locally with the existing iKeyboard key, compare its certificate with the previous release, then publish the signed APK and checksum under the corresponding `ikeyboard-X.Y.Z` tag.
+
+An ARM64 Android emulator smoke check used the debug APK's Kotlin classes, native library and detector with the pinned model. Two passes over synthesized Russian with Android Studio and Kotlin, English, Ukrainian and silence verified previews, final text, empty silence and session reset. This was a headless decoder test. It did not exercise a physical microphone, the permission prompt, editor UI, thermal behavior or x86-64 inference.

@@ -15,8 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.*
 import net.matasar.keyboard.R
 import net.matasar.keyboard.ime.*
@@ -24,7 +22,6 @@ import net.matasar.keyboard.ime.*
 @Composable
 internal fun SpeechSettings(settings: Settings, prefs: Prefs) {
     val scope = rememberCoroutineScope()
-    var expanded by rememberSaveable { mutableStateOf(false) }
     var vocabulary by rememberSaveable { mutableStateOf(false) }
     Text(stringResource(R.string.voice_language), style = MaterialTheme.typography.titleSmall)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -35,14 +32,14 @@ internal fun SpeechSettings(settings: Settings, prefs: Prefs) {
                     VoiceLanguage.AUTOMATIC -> R.string.voice_auto
                     VoiceLanguage.RUSSIAN -> R.string.voice_ru
                     VoiceLanguage.ENGLISH -> R.string.voice_en
+                    VoiceLanguage.UKRAINIAN -> R.string.voice_uk
                 })) })
         }
     }
     Text(stringResource(R.string.voice_auto_hint), style = MaterialTheme.typography.bodySmall)
-    OutlinedButton(onClick = { expanded = !expanded }) {
-        Text(stringResource(if (expanded) R.string.voice_hide else R.string.voice_models))
-    }
-    if (expanded) VoiceModel.entries.forEach { ModelCard(it) }
+    Text(stringResource(R.string.voice_bundled), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.primary)
+    LegacyModelCleanup()
     SwitchRow(stringResource(R.string.voice_developer), settings.developerTerms) {
         scope.launch { prefs.setDeveloperTerms(it) }
     }
@@ -55,62 +52,29 @@ internal fun SpeechSettings(settings: Settings, prefs: Prefs) {
 }
 
 @Composable
-private fun ModelCard(model: VoiceModel) {
+private fun LegacyModelCleanup() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var generation by remember { mutableIntStateOf(0) }
-    var installed by remember { mutableStateOf<VoiceAsset?>(null) }
-    var status by remember { mutableIntStateOf(R.string.voice_check) }
-    var deleting by remember { mutableStateOf(false) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { generation++ }
+    var legacy by remember { mutableStateOf(emptyList<java.io.File>()) }
+    var removeLegacy by remember { mutableStateOf(false) }
     LaunchedEffect(generation) {
-        status = R.string.voice_check
-        val (exists, asset) = withContext(Dispatchers.IO) {
-            val root = context.noBackupFilesDir
-            model.file(root).exists() to try { ModelFiles(root).verify(model) } catch (_: java.io.IOException) { null }
-        }
-        installed = asset
-        status = when {
-            asset != null -> R.string.voice_verified
-            exists -> R.string.voice_corrupt
-            else -> R.string.voice_missing
-        }
+        legacy = withContext(Dispatchers.IO) { legacyVoiceFiles(context.noBackupFilesDir) }
     }
-    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(if (model == VoiceModel.EN) "Parakeet Unified English 0.6B" else "GigaAM-Dev v4",
-                style = MaterialTheme.typography.titleMedium)
-            Text(stringResource(status) + (installed?.let { " · " + it.quant } ?: ""),
-                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            if (model == VoiceModel.EN) {
-                Text(stringResource(R.string.voice_variants), style = MaterialTheme.typography.bodySmall)
-            }
-            for (asset in model.variants) {
-                TextButton(onClick = { context.openDownload(asset) }) {
-                    Text(stringResource(R.string.voice_asset, asset.quant, (asset.bytes + 500000) / 1000000))
-                }
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
-                    context.startActivity(VoiceSetupActivity.intent(context, model, needsFile = true))
-                }) { Text(stringResource(if (installed == null) R.string.voice_import_button else R.string.voice_replace)) }
-                if (installed != null || status == R.string.voice_corrupt) {
-                    TextButton(onClick = { deleting = true }) { Text(stringResource(R.string.voice_delete)) }
-                }
-            }
-        }
-    }
-    if (deleting) AlertDialog(onDismissRequest = { deleting = false },
-        title = { Text(stringResource(R.string.voice_remove, model.label)) },
+    if (legacy.isEmpty()) return
+    TextButton(onClick = { removeLegacy = true }) { Text(stringResource(R.string.voice_legacy)) }
+    if (removeLegacy) AlertDialog(onDismissRequest = { removeLegacy = false },
+        title = { Text(stringResource(R.string.voice_legacy_confirm)) },
+        text = { Text(legacy.joinToString("\n") { it.name }) },
         confirmButton = { TextButton(onClick = {
-            deleting = false
+            removeLegacy = false
             scope.launch {
-                val removed = withContext(Dispatchers.IO) { model.file(context.noBackupFilesDir).delete() }
+                val removed = withContext(Dispatchers.IO) { legacy.all { !it.exists() || it.delete() } }
                 if (!removed) Toast.makeText(context, R.string.voice_io_error, Toast.LENGTH_SHORT).show()
                 generation++
             }
         }) { Text(stringResource(R.string.voice_delete)) } },
-        dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(android.R.string.cancel)) } })
+        dismissButton = { TextButton(onClick = { removeLegacy = false }) { Text(stringResource(android.R.string.cancel)) } })
 }
 
 @Composable

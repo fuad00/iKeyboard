@@ -4,42 +4,23 @@ import net.matasar.keyboard.settings.Settings
 import kotlin.test.*
 
 class SpeechWindowsTest {
-    @Test fun longRecordingKeepsEverySampleExactlyOnce() {
-        val windows = SpeechWindows()
-        val frame = FloatArray(FRAME)
-        var seen = 0
-        var previews = 0
-        fun consume(w: SpeechWindow) {
-            assertTrue(w.audio.size <= AUDIO_RATE * 10)
-            if (!w.final) {
-                previews++
-                return
-            }
-            for (sample in w.audio) {
-                if (sample != (seen + 1).toFloat()) fail("Discontinuity at $seen")
-                seen++
-            }
-        }
-        repeat(25 * 125) { index ->
-            for (i in frame.indices) frame[i] = (index * FRAME + i + 1).toFloat()
-            windows.add(frame, FRAME, true)?.let(::consume)
-        }
-        windows.finish()?.let(::consume)
-        assertTrue(previews > 125)
-        assertEquals(125 * AUDIO_RATE, seen)
-        assertNull(windows.finish())
-    }
-
-    @Test fun noPreviewStillSegmentsAtPauses() {
+    @Test fun streamingStillSegmentsAtPausesWithPreviewDisabled() {
         assertTrue(Settings().liveDictation)
         assertFalse(Settings(liveDictation = false).liveDictation)
-        val windows = SpeechWindows()
-        val speech = FloatArray(FRAME) { 0.1f }
-        repeat(100) { assertNull(windows.add(speech, FRAME, false)) }
-        val pause = FloatArray(FRAME)
-        repeat(8) { assertNull(windows.add(pause, FRAME, false)) }
-        assertTrue(windows.add(pause, FRAME, false)!!.final)
-        assertNull(windows.finish())
+        val blocks = StreamingBlocks()
+        var samples = 0
+        var finals = 0
+        repeat(320) { index ->
+            val frame = FloatArray(FRAME) { if (index < 300) 0.1f else 0f }
+            blocks.add(frame, FRAME)?.let {
+                samples += it.audio.size
+                if (it.final) finals++
+            }
+        }
+        assertEquals(1, finals)
+        samples += blocks.finish()!!.audio.size
+        assertEquals(320 * FRAME, samples)
+        assertNull(blocks.finish())
     }
 
     @Test fun provisionalWordsAreReplacedAndPunctuationCrossesBoundaries() {

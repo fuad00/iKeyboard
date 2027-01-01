@@ -263,13 +263,39 @@ val copyLicenceNotices = tasks.register<CopyLicenceNotices>("copyLicenceNotices"
     )
 }
 
+// Keep weights out of Git. All variants consume the same verified, uncompressed asset.
+abstract class PrepareSpeechAssets : DefaultTask() {
+    @get:Inject abstract val exec: ExecOperations
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val script: RegularFileProperty
+    @get:Optional @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val archive: RegularFileProperty
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+    @get:Internal abstract val offline: Property<Boolean>
+
+    @TaskAction fun prepare() {
+        exec.exec {
+            commandLine("python3", script.get().asFile, "--prepare", outputDir.get().asFile)
+            archive.orNull?.let { args("--archive", it.asFile) }
+            if (offline.get()) args("--offline")
+        }
+    }
+}
+
+val prepareSpeechAssets = tasks.register<PrepareSpeechAssets>("prepareSpeechAssets") {
+    script.set(rootProject.layout.projectDirectory.file("scripts/tinyasr.py"))
+    providers.environmentVariable("TINYASR_RU_IT_ARCHIVE").orNull?.let { archive.set(rootProject.file(it)) }
+    outputDir.set(layout.buildDirectory.dir("generated/tinyasr/assets"))
+    offline.set(gradle.startParameter.isOffline)
+}
+
 androidComponents {
     onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(prepareSpeechAssets, PrepareSpeechAssets::outputDir)
         variant.sources.res?.addGeneratedSourceDirectory(copyLicenceNotices, CopyLicenceNotices::outputDir)
     }
 }
 
 android {
+    androidResources.noCompress += listOf("tzf", "onnx")
     ndkVersion = "28.2.13676358"
     externalNativeBuild.cmake {
         path = file("src/main/cpp/CMakeLists.txt")
@@ -284,10 +310,10 @@ android {
         targetSdk = libs.versions.targetSdk.get().toInt()
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         externalNativeBuild.cmake {
-            arguments += listOf("-DANDROID_STL=c++_static", "-DGGML_NATIVE=OFF")
+            arguments += listOf("-DANDROID_STL=c++_static")
         }
-        versionCode = 29
-        versionName = "5.6.3"
+        versionCode = 30
+        versionName = "5.7.0"
         // The commit a build came from, for the diagnostics on the settings screen. CI sets
         // HCBOARD_COMMIT (a pull request's head, not GitHub's merge commit); anything that is not
         // a full hash, including no variable at all, reads "local build". Checked, because it is

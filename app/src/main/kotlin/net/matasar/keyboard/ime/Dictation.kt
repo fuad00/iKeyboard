@@ -2,11 +2,11 @@ package net.matasar.keyboard.ime
 
 import android.Manifest
 import android.content.Context
+import android.content.res.AssetManager
 import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -15,28 +15,19 @@ import kotlinx.coroutines.sync.withLock
 
 internal object SpeechEngine {
     init { System.loadLibrary("hcvoice") }
-    external fun open(path: String): Boolean
-    external fun decode(samples: FloatArray): ByteArray?
-    external fun begin(terms: Array<ByteArray>, aliases: Array<ByteArray>, owners: IntArray): Boolean
-    external fun feed(samples: FloatArray, finish: Boolean): ByteArray?
+    external fun open(assets: AssetManager): Boolean
+    external fun begin(language: String, terms: ByteArray): Boolean
+    external fun push(samples: FloatArray): ByteArray?
+    external fun finish(): ByteArray?
     external fun close()
 }
 
 internal data class VoiceRequest(
-    val model: VoiceModel,
+    val locale: VoiceLocale,
     val live: Boolean,
     val developer: Boolean,
     val vocabularyHelp: Boolean,
 )
-
-private class StreamBias(vocabulary: Vocabulary, enabled: Boolean) {
-    private val entries = if (enabled) vocabulary.entries else emptyList()
-    private val names = entries.map { it.term.encodeToByteArray() }.toTypedArray()
-    private val spellings = entries.flatMap { it.aliases }.map { it.encodeToByteArray() }.toTypedArray()
-    private val owners = entries.flatMapIndexed { i, term -> List(term.aliases.size) { i } }.toIntArray()
-
-    fun begin() = check(SpeechEngine.begin(names, spellings, owners))
-}
 
 internal val Context.micGranted get() =
     checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -95,20 +86,19 @@ internal class Dictation(
     }
 
     private suspend fun recognize(end: Deferred<Unit>, request: VoiceRequest, cuts: AtomicInteger): Unit = coroutineScope {
-        val streaming = request.model == VoiceModel.EN
+        val russian = request.locale == VoiceLocale.RU
         val live = request.live
-        val queue = Channel<SpeechWindow>(if (streaming) 80 else 4)
-        val pending = AtomicBoolean()
+        val queue = Channel<SpeechWindow>(80)
         launch(Dispatchers.IO) {
             try {
-                capture(end, queue, pending, live, streaming, cuts)
+                capture(end, queue, cuts)
             } finally {
                 queue.close()
             }
         }
         withContext(Dispatchers.Default) {
             engine.withLock {
-                var transcript = SpeechTranscript(russian = !streaming)
+                var transcript = SpeechTranscript(russian = russian)
                 var segment = 0
                 val custom = try {
                     VoiceTerms.load(context.noBackupFilesDir)
@@ -118,41 +108,44 @@ internal class Dictation(
                     emptyList()
                 }
                 val vocabulary = Vocabulary(custom, request.developer)
-                val bias = StreamBias(vocabulary, request.vocabularyHelp)
-                var needBegin = true
+                val terms = if (request.vocabularyHelp)
+                    vocabulary.entries.joinToString("\n") { it.term }.encodeToByteArray() else byteArrayOf()
+                var session: TinyEvents? = null
+                val ending = if (russian) RussianEnding() else null
                 var lastPreview = ""
                 try {
-                    check(SpeechEngine.open(request.model.file(context.noBackupFilesDir).path))
+                    check(SpeechEngine.open(context.assets))
                     for (window in queue) {
                         ensureActive()
                         if (window.segment != segment) {
                             segment = window.segment
-                            transcript = SpeechTranscript(russian = !streaming)
+                            transcript = SpeechTranscript(russian = russian)
                             lastPreview = ""
                         }
-                        val samples = window.audio
-                        var explicitPeriod = false
-                        val decoded = if (streaming) {
-                            if (needBegin) bias.begin()
-                            needBegin = window.final
-                            val raw = checkNotNull(SpeechEngine.feed(samples, window.final))
-                            if (!window.final && (!live || end.isCompleted)) continue
-                            raw.decodeToString()
-                        } else {
-                            if (!window.final && end.isCompleted) continue
-                            russianSpeech(samples)?.let { speech ->
-                                val raw = checkNotNull(SpeechEngine.decode(speech)).decodeToString()
-                                val phrase = cleanRussianWindow(raw)
-                                ensureActive()
-                                explicitPeriod = window.final && explicitlySpokenPeriod(phrase, speech) { tail ->
-                                    SpeechEngine.decode(tail)?.decodeToString().orEmpty()
-                                }
-                                phrase
-                            }.orEmpty()
+                        val events = session ?: TinyEvents().also {
+                            check(SpeechEngine.begin(request.locale.code, terms))
+                            session = it
                         }
-                        if (!window.final && !streaming) pending.set(false)
-                        if (!window.final && (decoded.isBlank() || decoded == lastPreview)) continue
+                        if (window.audio.isNotEmpty()) {
+                            ending?.add(window.audio)
+                            events.accept(checkNotNull(SpeechEngine.push(window.audio)))
+                        }
+                        if (window.final) {
+                            events.accept(checkNotNull(SpeechEngine.finish()))
+                            session = null
+                        } else if (!live || end.isCompleted) continue
+                        val raw = events.text(window.final)
+                        val decoded = if (russian) cleanRussianWindow(raw) else raw
+                        if (!window.final && decoded == lastPreview) continue
                         lastPreview = if (window.final) "" else decoded
+                        ensureActive()
+                        val explicitPeriod = window.final && ending?.finish(decoded) { tail ->
+                            check(SpeechEngine.begin("ru", byteArrayOf()))
+                            TinyEvents().apply {
+                                accept(checkNotNull(SpeechEngine.push(tail)))
+                                accept(checkNotNull(SpeechEngine.finish()))
+                            }.text(true)
+                        } == true
                         val text = transcript.update(vocabulary.correct(decoded), window.final, explicitPeriod)
                         if (window.final || (live && !end.isCompleted)) {
                             withContext(Dispatchers.Main) { preview(segment, text) }
@@ -168,9 +161,6 @@ internal class Dictation(
     private suspend fun capture(
         end: Deferred<Unit>,
         queue: Channel<SpeechWindow>,
-        pending: AtomicBoolean,
-        live: Boolean,
-        streaming: Boolean,
         cuts: AtomicInteger,
     ) {
         check(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
@@ -185,12 +175,11 @@ internal class Dictation(
             recorder.startRecording()
             check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
             withContext(Dispatchers.Main) { if (!end.isCompleted) state(DictationState.LISTENING) }
-            val windows = if (streaming) null else SpeechWindows()
-            val blocks = if (streaming) StreamingBlocks() else null
+            val blocks = StreamingBlocks()
             val frame = FloatArray(FRAME)
             var segment = 0
             suspend fun flush() {
-                (blocks?.finish() ?: windows?.finish())?.let { queue.send(it.copy(segment = segment)) }
+                blocks.finish()?.let { queue.send(it.copy(segment = segment)) }
             }
             while (!end.isCompleted) {
                 currentCoroutineContext().ensureActive()
@@ -203,17 +192,7 @@ internal class Dictation(
                     flush()
                     segment = next
                 }
-                if (blocks != null) {
-                    blocks.add(frame, n)?.let { queue.send(it.copy(segment = segment)) }
-                    continue
-                }
-                val window = windows!!.add(frame, n, live && !pending.get()) ?: continue
-                if (window.final) {
-                    queue.send(window.copy(segment = segment))
-                } else {
-                    pending.set(true)
-                    if (!queue.trySend(window.copy(segment = segment)).isSuccess) pending.set(false)
-                }
+                blocks.add(frame, n)?.let { queue.send(it.copy(segment = segment)) }
             }
             recorder.stop()
             flush()
