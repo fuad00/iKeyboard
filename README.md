@@ -2,35 +2,25 @@
 
 [Download iKeyboard](https://github.com/fuad00/iKeyboard/releases/latest) · [Original project](https://github.com/matasarei/hcboard)
 
-This fork installs alongside hcboard as `net.matasar.keyboard.fold`. Build with
-`./gradlew :app:assembleDebug` and enable **iKeyboard** in Android keyboard settings.
-The badges, downloads and screenshots in the original guide below refer to upstream hcboard.
+iKeyboard runs on Android 8.0 or later (ARM64 and x86-64). It installs alongside hcboard as `net.matasar.keyboard.fold`. Download the **iKeyboard APK** from the [latest release](https://github.com/fuad00/iKeyboard/releases/latest), enable it in Android keyboard settings and select it as your input method. The badges, downloads and screenshots in the original guide below refer to upstream hcboard.
 
 **Select all** is next to Paste in the toolbar. It stays available beside word suggestions and uses the current editor’s selection command without reading the clipboard. It is hidden in terminals and during dictation.
 
 **Paste images** from the current Android clipboard by tapping the thumbnail in the toolbar or the highlighted Paste button. The receiving app must support images. The keyboard keeps no clipboard history and hides previews in private fields.
 
-## Offline dictation in English and Russian
+## Offline dictation with TinyASR-RU-IT
 
-A tap on the microphone starts a local session. **Automatic** follows the keyboard layout at that moment. English selects Parakeet Unified English. Russian and other layouts keep the previous GigaAM-Dev default. To dictate English while typing in Russian, choose **English** under **Settings → Voice input → Dictation language**. The choice stays fixed until the recording ends.
+**Starting with 5.7.0, the APK includes [alesha-pro/TinyASR-RU-IT v2](https://huggingface.co/alesha-pro/TinyASR-RU-IT).** Voice input works offline from the first launch. There is no separate model download or import, and the keyboard has no Internet permission.
 
-### Install a model
+1. In a text field, tap the microphone and grant microphone access when Android asks. If the prompt closes the keyboard, open it and tap the microphone again.
+2. Speak when the listening indicator appears. Tap the check mark to insert the final text.
+3. **Automatic** follows the layout at the start of each recording. English and Ukrainian select their own modes. All other layouts select Russian. For Russian sentences with English technical terms, choose **Russian** under **Settings → Voice input → Dictation language**.
 
-1. Open **Settings → Voice input**. Enable the microphone button, select **On-device speech recognition** and open **Manage models**.
-2. Download one or both languages through your browser. The APK contains no weights and requests no internet permission. Read the model licence before downloading.
-
-| Language | Model and file | Size | Use |
-| --- | --- | ---: | --- |
-| English | [Parakeet Unified EN 0.6B Q8_0](https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf/resolve/843b1b175ace04f5a89d379c79e2518c0d065b25/parakeet-unified-en-0.6b-Q8_0.gguf) | 731 MB | Recommended for speed |
-| English | [Parakeet Unified EN 0.6B Q5_K_M](https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf/resolve/843b1b175ace04f5a89d379c79e2518c0d065b25/parakeet-unified-en-0.6b-Q5_K_M.gguf) | 541 MB | Smaller English alternative |
-| Russian | [GigaAM-Dev v4 Q8_0](https://huggingface.co/alesha-pro/GigaAM-Dev-GGUF/resolve/102584fc3d286fb9bbfdffdec223141fe8000a2f/GigaAM-Dev-Q8_0.gguf) | 255 MB | Russian with English technical terms |
-
-3. Tap **Import** on the matching card, choose the GGUF in Android's file picker and allow microphone access. Keep enough space for the download and the private copy. After SHA-256 verification, the downloaded file can be deleted.
-4. **Replace** switches English quantizations or reinstalls the selected model. A failed check leaves the previous copy intact. **Delete** removes only that language. The existing Russian model from 5.5.0 is reused. A missing model opens setup and never triggers cloud transcription.
+**Updating from 5.6.x** keeps your preferences and personal vocabulary. Select **On-device speech recognition** if you previously chose an external keyboard. Old model files are ignored. Reclaim their storage with **Settings → Voice input → Remove previously imported models**. This only removes old private copies. The built-in model stays available.
 
 ### Dictate
 
-Tap the microphone and wait for the listening indicator. The bar shows the active language and model. Tap the check mark to stop recording and insert the final text. The toolbar’s Hide keyboard button also finishes transcription before closing. If the editor loses focus, text already shown in the field stays there. Pending audio is never sent to another field. Long stretches without pauses may produce errors near a split.
+The bar shows the active language and model. The text changes as the recognizer hears more of the sentence. The toolbar’s Hide keyboard button also finishes transcription before closing. If the editor loses focus, text already shown in the field stays there. Pending audio is never sent to another field. Long stretches without pauses may produce errors near a split.
 
 **Typing during dictation.** In an ordinary empty or unselected text field, type punctuation or words while the red Listening indicator is visible. Continue speaking without restarting the microphone. The spinner shows setup or final transcription. The check mark keeps both speech and manual edits.
 
@@ -40,7 +30,7 @@ Tap the microphone and wait for the listening indicator. The bar shows the activ
 
 - **My vocabulary** stores preferred spellings. Add one variant per line. Tap a saved entry to edit or delete it. A distinctive variant like “acme database” is safer than a common word like “base”.
 - **Developer vocabulary** enables built-in names including GitHub Actions, Kotlin, Claude Code and PostgreSQL. Personal entries take precedence.
-- **Vocabulary help** enables Parakeet's native English contextual biasing. Final recognition can revise earlier words. Exact spelling and alias corrections still work in both languages when biasing is off. GigaAM-Dev uses those corrections without native hotwords.
+- **Vocabulary help** sends preferred terms to the local TinyASR decoder for its full-context passes. Exact spelling and alias corrections still work in all three languages when this is off.
 - **Export** writes personal terms to JSON. **Import** validates the file and asks before replacing the personal list. Use up to 200 entries, 8 aliases per entry, 2–80 characters per spelling and a maximum file size of 512 KiB. Names and aliases must be unique ignoring case.
 
 ```json
@@ -52,11 +42,13 @@ Tap the microphone and wait for the listening indicator. The bar shows the activ
 
 ### Credits and licences
 
-Thanks to [Yevhen Matasar](https://github.com/matasarei/hcboard) for hcboard, [Hex](https://github.com/anomalyco/hex) for the vocabulary and streaming reference, [transcribe.cpp](https://github.com/anomalyco/transcribe.cpp/tree/e5570b1e4584eacfb075d245366dc22a940e0f6e) and [Handy Computer](https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf) for the runtime and GGUF conversions. Thanks to [NVIDIA](https://huggingface.co/nvidia/parakeet-unified-en-0.6b) for Parakeet, [ai-sage](https://huggingface.co/ai-sage/GigaAM-v4) for GigaAM and [alesha-pro](https://huggingface.co/alesha-pro/GigaAM-Dev-GGUF) for the developer fine-tune.
+Thanks to [Yevhen Matasar](https://github.com/matasarei/hcboard) for hcboard, [Hex](https://github.com/anomalyco/hex) for the vocabulary and streaming reference, [TinyASR](https://github.com/dkaraush/tinyasr) and [alesha-pro](https://huggingface.co/alesha-pro/TinyASR-RU-IT) for the recognizer and Russian IT fine-tune. iKeyboard and TinyASR use Apache-2.0. Silero VAD uses MIT. See [NOTICE](NOTICE).
 
-iKeyboard uses Apache-2.0. The native runtime and its bundled dependencies carry MIT notices in [NOTICE](NOTICE). The separately downloaded weights have their own terms. Parakeet uses the [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/). GigaAM-Dev is published under MIT.
+### Build from source
 
-Builds target ARM64 and x86-64 using NDK 28.2.13676358 and CMake 3.31.6. CMake fetches the pinned engine source archive and verifies its hash. See [speech implementation and testing](docs/voice-input.md) for the pin, measurements and limitations.
+Run `./gradlew :app:assembleDebug`. Gradle uses Python 3 and curl to fetch the pinned model and checks both SHA-256 digests before packaging it. To reuse the official archive offline, set `TINYASR_RU_IT_ARCHIVE` to its absolute path. GitHub Actions also checks the model inside the finished APK.
+
+Builds use Rust with the `aarch64-linux-android` and `x86_64-linux-android` targets, NDK 28.2.13676358 and CMake 3.31.6. See [speech implementation and testing](docs/voice-input.md).
 
 ## Fold layout
 

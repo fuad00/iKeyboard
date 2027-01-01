@@ -1,8 +1,31 @@
 package net.matasar.keyboard.ime
 
-/** GigaAM may decode steady background noise as a short acknowledgement.
- * Estimate the background independently in each preview and final window.
- * Keep the original PCM around speech, including quiet consonants. */
+/** Keep a short tail only for the existing spoken-period check, not a second recording. */
+internal class RussianEnding {
+    private val blocks = ArrayDeque<FloatArray>()
+    private var size = 0
+
+    fun add(samples: FloatArray) {
+        blocks.addLast(samples)
+        size += samples.size
+        while (size - blocks.first().size >= 3 * AUDIO_RATE) size -= blocks.removeFirst().size
+    }
+
+    fun finish(text: String, decode: (FloatArray) -> String): Boolean {
+        val audio = FloatArray(size)
+        var offset = 0
+        for (block in blocks) {
+            block.copyInto(audio, offset)
+            offset += block.size
+        }
+        blocks.clear()
+        size = 0
+        if (!text.endsWith('.')) return false
+        return explicitlySpokenPeriod(text, russianSpeech(audio) ?: return false, decode)
+    }
+}
+
+/** Estimate the background to trim trailing silence before checking a spoken period. */
 internal fun russianSpeech(samples: FloatArray): FloatArray? {
     if (samples.size < AUDIO_RATE / 5) return null
     val frame = AUDIO_RATE / 50 // 20 ms
@@ -52,8 +75,7 @@ internal fun explicitlySpokenPeriod(text: String, audio: FloatArray, decode: (Fl
     return spokenPeriod.containsMatchIn(ending)
 }
 
-// GigaAM can emit English acknowledgements on fluctuating noise, including
-// in the same window as speech. Match whole tokens before vocabulary edits.
+// Keep the existing Russian noise filter. Match whole tokens before vocabulary edits.
 // Keep Cyrillic "окей", OK, quoted words, identifiers and URLs.
 private val acknowledgement = Regex(
     """(?<!\S)(?:okay|mm[-‐‑]?hmm|mm[-‐‑]?jmm)[.,!?]*(?=\s|$)""",
